@@ -130,6 +130,77 @@ impl Ula for PentagonUla {
 mod tests {
     use super::*;
 
+    /// One saved value, for a deserializer that needs no format crate.
+    enum Field {
+        U(u64),
+        B(bool),
+    }
+    impl<'de> serde::de::IntoDeserializer<'de, serde::de::value::Error> for Field {
+        type Deserializer = Self;
+        fn into_deserializer(self) -> Self {
+            self
+        }
+    }
+    impl<'de> serde::Deserializer<'de> for Field {
+        type Error = serde::de::value::Error;
+        fn deserialize_any<V: serde::de::Visitor<'de>>(
+            self,
+            visitor: V,
+        ) -> Result<V::Value, Self::Error> {
+            match self {
+                Field::U(n) => visitor.visit_u64(n),
+                Field::B(b) => visitor.visit_bool(b),
+            }
+        }
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct map struct enum identifier ignored_any
+        }
+    }
+
+    struct Blank;
+    impl MemoryBus for Blank {
+        fn read(&self, _addr: u16) -> u8 {
+            0
+        }
+        fn write(&mut self, _addr: u16, _value: u8) {}
+        fn is_contended(&self, _addr: u16) -> bool {
+            false
+        }
+    }
+
+    /// The first saves held these 37 engine fields and no snow state. They
+    /// still load, and the chip comes back with its own timing.
+    #[test]
+    fn an_original_save_loads_with_this_chips_timing() {
+        use Field::{B, U};
+        // pixel to idle
+        let mut fields = vec![U(447), U(315), U(2), B(false), B(false), U(3)];
+        fields.extend([B(false), B(true), B(true), B(false), U(0xFF), B(true)]);
+        // data_reg to attr_addr
+        fields.extend((0..8).map(U));
+        // video to z80_iorq_prev2
+        fields.extend([B(false), B(true), U(2), B(true)]);
+        fields.extend((0..5).map(|_| B(false)));
+        // mcycle_fall to data_latch_pending2
+        fields.extend([2, 0xc123, timing::SCREEN_WIDTH as u64, 0, 0, 0, 0, 0x3c].map(U));
+        assert_eq!(fields.len(), 37);
+
+        // This fails if a field is missing or left unread.
+        let from = serde::de::value::SeqDeserializer::<_, serde::de::value::Error>::new(
+            fields.into_iter(),
+        );
+        let mut engine = saved_engine::deserialize(from).expect("an original save loads");
+        assert_eq!((engine.border, engine.flash_counter), (2, 3));
+        assert_eq!((engine.mcycle_fall, engine.data_latch_pending2), (2, 0x3c));
+
+        // A Pentagon frame has 320 lines, so it goes on past the 312 of a 48K.
+        let mut framebuffer = vec![0; timing::SCREEN_WIDTH * timing::SCREEN_HEIGHT];
+        engine.tick_rendering(&Blank, &mut framebuffer, None);
+        assert_eq!((engine.pixel, engine.scan), (0, 316));
+    }
+
     #[test]
     fn frame_timing_matches_pentagon_constants() {
         let u = PentagonUla::new();
