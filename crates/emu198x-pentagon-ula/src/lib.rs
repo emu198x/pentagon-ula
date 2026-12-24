@@ -21,7 +21,23 @@ use emu198x_sinclair_zx_spectrum_ula::{self as ula_engine, UlaEngine};
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct PentagonUla {
+    #[serde(with = "saved_engine")]
     engine: UlaEngine,
+}
+
+/// The engine's saved form. The Pentagon never shows snow, so it keeps the form
+/// without snow state that its first saves used, and they still load.
+mod saved_engine {
+    use super::ula_engine::{self, UlaEngine, without_snow};
+
+    pub use without_snow::serialize;
+
+    /// A restored engine has no timing, so give it the Pentagon's.
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(from: D) -> Result<UlaEngine, D::Error> {
+        let mut engine = without_snow::deserialize(from)?;
+        engine.set_config(&ula_engine::CONFIG_PENTAGON);
+        Ok(engine)
+    }
 }
 
 impl PentagonUla {
