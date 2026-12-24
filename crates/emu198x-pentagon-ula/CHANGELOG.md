@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2](https://github.com/emu198x/pentagon-ula/compare/emu198x-pentagon-ula-v0.2.1...emu198x-pentagon-ula-v0.2.2) - 2026-12-24
+
+### Dependencies
+
+- *(deps)* update emu198x-sinclair-zx-spectrum-ula requirement
+
+### Fixed
+
+- move the Pentagon to the current ULA engine and keep old saves
+
 ## [0.2.1] - 2026-11-02
 
 ### Fixed
