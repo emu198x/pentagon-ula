@@ -71,8 +71,34 @@ impl Default for PentagonUla {
     }
 }
 
-impl Ula for PentagonUla {
-    fn tick(
+impl PentagonUla {
+    /// Advances one half-cycle like [`Ula::tick`], but may leave its drawing
+    /// owed. The clock, interrupt and contention are always up to date.
+    ///
+    /// Call [`Self::settle`] before anything changes screen memory, the screen
+    /// shown or the border; before anything reads the framebuffer, the
+    /// floating bus or the raster; and before `end_frame` or saving a state.
+    #[inline]
+    pub fn tick_owing(
+        &mut self,
+        memory: &dyn MemoryBus,
+        cpu_addr: u16,
+        cpu_mreq: bool,
+        cpu_iorq: bool,
+        cpu_rfsh: bool,
+        framebuffer: &mut [u8],
+    ) {
+        self.step::<true>(memory, cpu_addr, cpu_mreq, cpu_iorq, cpu_rfsh, framebuffer);
+    }
+
+    /// Draws everything [`Self::tick_owing`] left owed.
+    #[inline]
+    pub fn settle(&mut self, memory: &dyn MemoryBus, framebuffer: &mut [u8]) {
+        self.engine.settle(memory, framebuffer);
+    }
+
+    #[inline]
+    fn step<const OWING: bool>(
         &mut self,
         memory: &dyn MemoryBus,
         _cpu_addr: u16,
@@ -82,10 +108,28 @@ impl Ula for PentagonUla {
         _cpu_rfsh: bool,
         framebuffer: &mut [u8],
     ) {
-        self.engine.tick_rendering(memory, framebuffer, None);
+        if OWING {
+            self.engine.count_without_drawing();
+        } else {
+            self.engine.tick_rendering(memory, framebuffer, None);
+        }
         // No contention — CPU clock is always live.
         self.engine.cpu_clock = true;
         self.engine.track_z80_clock(cpu_iorq, false, false);
+    }
+}
+
+impl Ula for PentagonUla {
+    fn tick(
+        &mut self,
+        memory: &dyn MemoryBus,
+        cpu_addr: u16,
+        cpu_mreq: bool,
+        cpu_iorq: bool,
+        cpu_rfsh: bool,
+        framebuffer: &mut [u8],
+    ) {
+        self.step::<false>(memory, cpu_addr, cpu_mreq, cpu_iorq, cpu_rfsh, framebuffer);
     }
 
     fn cpu_clock_active(&self) -> bool {
