@@ -69,3 +69,44 @@ fn owed_drawing_never_shows() {
     }
     assert!(a == b, "pictures differ");
 }
+
+/// Passing a stretch at once leaves the same chip as ticking it, and it goes
+/// right up to the change of the interrupt line.
+#[test]
+fn passing_equals_ticking() {
+    let mut rng = Rng(0xF1EE_5EED);
+    let ram = Ram((0..65536).map(|_| rng.below(256) as u8).collect());
+    let (mut stepped, mut passed) = (PentagonUla::new(), PentagonUla::new());
+    let size = SCREEN_WIDTH * SCREEN_HEIGHT;
+    let (mut a, mut b) = (vec![0; size], vec![0; size]);
+    let mut changes = 0;
+    for turn in 0..3_000 {
+        let free = passed.free_half_cycles();
+        let run = if rng.below(2) == 0 {
+            free
+        } else {
+            rng.below(u64::from(free) + 1) as u32
+        };
+        let interrupt = stepped.interrupt_active();
+        for _ in 0..run {
+            stepped.tick(&ram, 0x5000, true, false, false, &mut a);
+            assert_eq!(stepped.interrupt_active(), interrupt);
+        }
+        passed.pass(run, false);
+        for _ in 0..3 {
+            stepped.tick(&ram, 0x5000, false, false, false, &mut a);
+            passed.tick(&ram, 0x5000, false, false, false, &mut b);
+        }
+        if run == free {
+            assert_ne!(stepped.interrupt_active(), interrupt, "turn {turn}");
+            changes += 1;
+        }
+        assert!(
+            postcard::to_allocvec(&stepped).expect("saves")
+                == postcard::to_allocvec(&passed).expect("saves"),
+            "turn {turn}: saved states differ"
+        );
+    }
+    assert!(a == b, "pictures differ");
+    assert!(changes > 1_000);
+}

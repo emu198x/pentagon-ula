@@ -91,6 +91,21 @@ impl PentagonUla {
         self.step::<true>(memory, cpu_addr, cpu_mreq, cpu_iorq, cpu_rfsh, framebuffer);
     }
 
+    /// How many half-cycles the CPU may run without [`Self::tick_owing`]: those
+    /// that leave the interrupt line as it is.
+    #[inline]
+    #[must_use]
+    pub fn free_half_cycles(&self) -> u32 {
+        self.engine.interrupt_holds_for()
+    }
+
+    /// Lets no more than [`Self::free_half_cycles`] pass at once, leaving their
+    /// drawing owed. `cpu_iorq` is `/IORQ` before the CPU's last half-cycle.
+    #[inline]
+    pub fn pass(&mut self, half_cycles: u32, cpu_iorq: bool) {
+        self.engine.pass_unheld(half_cycles, false, cpu_iorq);
+    }
+
     /// Draws everything [`Self::tick_owing`] left owed.
     #[inline]
     pub fn settle(&mut self, memory: &dyn MemoryBus, framebuffer: &mut [u8]) {
